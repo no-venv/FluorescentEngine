@@ -107,18 +107,8 @@ struct DefaultTextureList {
   GPUTexture *depth;
   GPUTexture *depth_in_front;
   // backport rt passes
-  GPUTexture *emission;
-  GPUTexture *environment;
-  GPUTexture *ao;
-  GPUTexture *shadow;
-  GPUTexture *diffuse_light;
-  GPUTexture *diffuse_color;
-  GPUTexture *specular_light;
-  GPUTexture *specular_color;
-  GPUTexture *volume_light;
   GPUTexture *normal;
-  GPUTexture *bloom;
-  GPUTexture *transparent;
+  GPUTexture *z;
 };
 
 struct DRWViewData;

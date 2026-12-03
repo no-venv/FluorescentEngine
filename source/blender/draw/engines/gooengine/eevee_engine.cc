@@ -8,6 +8,8 @@
 
 #include "DRW_render.hh"
 
+#include "GPU_framebuffer.hh"
+#include "GPU_texture.hh"
 #include "draw_color_management.hh" /* TODO: remove dependency. */
 
 #include "BLI_rand.h"
@@ -26,6 +28,7 @@
 
 #include "eevee_private.hh"
 
+#include "draw_manager_c.hh"
 #include "eevee_engine.h" /* own include */
 #include <iostream>
 #define EEVEE_ENGINE "BLENDER_EEVEE"
@@ -38,6 +41,7 @@ static void eevee_engine_init(void *ved)
   EEVEE_TextureList *txl = vedata->txl;
   EEVEE_FramebufferList *fbl = vedata->fbl;
   EEVEE_StorageList *stl = ((EEVEE_Data *)vedata)->stl;
+  EEVEE_PassList *psl = ((EEVEE_Data *)vedata)->psl;
   EEVEE_ViewLayerData *sldata = EEVEE_view_layer_data_ensure();
   DefaultTextureList *dtxl = DRW_viewport_texture_list_get();
 
@@ -83,10 +87,6 @@ static void eevee_engine_init(void *ved)
   EEVEE_shadows_init(sldata);
   EEVEE_lightprobes_init(sldata, vedata);
 }
-struct RTTexture {
-  GPUTexture *texture;
-  GPUFrameBuffer *fb;
-};
 
 static GPUTexture *create_rt_texture(const char *name,
                                    int width,
@@ -95,8 +95,6 @@ static GPUTexture *create_rt_texture(const char *name,
 {
   const eGPUTextureUsage usage = GPU_TEXTURE_USAGE_SHADER_WRITE | GPU_TEXTURE_USAGE_SHADER_READ | GPU_TEXTURE_USAGE_ATTACHMENT;
   GPUTexture *texture = GPU_texture_create_2d(name, width, height, 1, format, usage, nullptr);
-  // GPUFrameBuffer *fb;
-  // GPU_framebuffer_ensure_config(&fb, {GPU_ATTACHMENT_NONE, GPU_ATTACHMENT_TEXTURE(texture)});
   return texture;
 }
 
@@ -104,25 +102,14 @@ static void eevee_free_rt_pass()
 {
   // safely clean up the textures
   DefaultTextureList *dtxl = DRW_viewport_texture_list_get();
-  GPU_TEXTURE_FREE_SAFE(dtxl->emission);
-  GPU_TEXTURE_FREE_SAFE(dtxl->environment);
-  GPU_TEXTURE_FREE_SAFE(dtxl->ao);
-  GPU_TEXTURE_FREE_SAFE(dtxl->shadow);
-  GPU_TEXTURE_FREE_SAFE(dtxl->transparent);
-  GPU_TEXTURE_FREE_SAFE(dtxl->diffuse_light);
-  GPU_TEXTURE_FREE_SAFE(dtxl->diffuse_color);
-  GPU_TEXTURE_FREE_SAFE(dtxl->specular_light);
-  GPU_TEXTURE_FREE_SAFE(dtxl->specular_color);
   GPU_TEXTURE_FREE_SAFE(dtxl->normal);
+  GPU_TEXTURE_FREE_SAFE(dtxl->z);
 }
 
 static void eevee_init_rt_pass(EEVEE_Data *vedata)
 {
   // inits or refreshes the render passes, if needed
-  eGPUTextureUsage usage = GPU_TEXTURE_USAGE_SHADER_READ | GPU_TEXTURE_USAGE_ATTACHMENT;
   DefaultTextureList *dtxl = DRW_viewport_texture_list_get();
-  DefaultFramebufferList *dfbl = DRW_viewport_framebuffer_list_get();
-
   // refer to the colour buffer to determine if the texture has changed resolution
   int width = GPU_texture_width(dtxl->color);
   int height = GPU_texture_height(dtxl->color);
@@ -130,11 +117,6 @@ static void eevee_init_rt_pass(EEVEE_Data *vedata)
   int normal_width = 0;
   int normal_height = 0;
   bool refresh_needed = false;
-
-  // if (txl->diff_color_accum == nullptr){
-  //   std::cout << "nullptr diff_color_accum\n";
-  // }
-    // dtxl->ao = vedata->txl->spec_color_accum;
 
   if (dtxl->normal) {
     normal_width = GPU_texture_width(dtxl->normal);
@@ -144,51 +126,8 @@ static void eevee_init_rt_pass(EEVEE_Data *vedata)
 
   if (dtxl->normal == nullptr || refresh_needed) {
     eevee_free_rt_pass();
-    // init required
-    // GPUTexture *normal = GPU_texture_create_2d(
-    //     "normal_pass", width, height, 1, GPU_RGBA16F, usage, nullptr);
-    // GPUFrameBuffer *normal_fb;
-    // GPU_framebuffer_ensure_config(&normal_fb,
-    //                               {GPU_ATTACHMENT_NONE, GPU_ATTACHMENT_TEXTURE(normal)});
-    GPUTexture *emission = create_rt_texture("emission_pass", width, height, GPU_RGBA8);
-    GPUTexture *environment = create_rt_texture("environment_pass", width, height, GPU_RGBA8);
-    GPUTexture *ao = create_rt_texture("ao_pass", width, height, GPU_R8);
-    GPUTexture *shadow = create_rt_texture("shadow_pass", width, height, GPU_R8);
-    GPUTexture *transparent = create_rt_texture("transparent_pass", width, height, GPU_RGBA16F);
-    GPUTexture *diffuse_light = create_rt_texture("diffuse_light_pass", width, height, GPU_RGBA8);
-    GPUTexture *diffuse_colour = create_rt_texture("diffuse_colour_pass", width, height, GPU_RGBA8);
-    GPUTexture *specular_light = create_rt_texture("specular_light_pass", width, height, GPU_RGBA8);
-    GPUTexture *specular_colour = create_rt_texture("specular_colour_pass", width, height, GPU_R8);
-    GPUTexture *normal = create_rt_texture("normal_pass", width, height, GPU_RGBA16F);
-
-    dtxl->emission = emission;
-    // dfbl->emission_fb = emission.fb;
-
-    dtxl->environment = environment;
-    // dfbl->environment_fb = environment.fb;
-
-    dtxl->ao = ao;
-    // dfbl->ao_fb = ao.fb;
-
-    dtxl->shadow = shadow;
-    // dfbl->shadow_fb = shadow.fb;
-
-    dtxl->transparent = transparent;
-    // dfbl->transparent_fb = transparent.fb;
-
-    dtxl->diffuse_light = diffuse_light;
-    // dfbl->diffuse_light_fb = diffuse_light.fb;
-
-    dtxl->diffuse_color = diffuse_colour;
-    // dfbl->diffuse_color_fb = diffuse_colour.fb;
-
-    dtxl->specular_light = specular_light;
-    // dfbl->specular_light_fb = specular_light.fb;
-
-    dtxl->specular_color = specular_colour;
-    // dfbl->specular_color_fb = specular_colour.fb;
-    dtxl->normal = normal;
-    // dfbl->normal_fb = normal.fb;
+    dtxl->normal = create_rt_texture("normal_pass", width, height, GPU_RGBA16F);
+    dtxl->z = create_rt_texture("z_pass", width, height, GPU_R32F);
   }
 }
 
@@ -317,6 +256,7 @@ static void eevee_draw_scene(void *vedata)
   eevee_init_rt_pass((EEVEE_Data *)vedata);
   EEVEE_PassList *psl = ((EEVEE_Data *)vedata)->psl;
   EEVEE_StorageList *stl = ((EEVEE_Data *)vedata)->stl;
+  EEVEE_TextureList *txl = ((EEVEE_Data *)vedata)->txl;
   EEVEE_FramebufferList *fbl = ((EEVEE_Data *)vedata)->fbl;
   EEVEE_ViewLayerData *sldata = EEVEE_view_layer_data_ensure();
 
@@ -438,6 +378,41 @@ static void eevee_draw_scene(void *vedata)
 
     /* Render-passes. */
     EEVEE_renderpasses_output_accumulate(sldata, static_cast<EEVEE_Data *>(vedata), false);
+    // Compositor pass
+    {
+      DRWPass *renderpass_decode_pass;
+      DRWShadingGroup *grp;
+      {
+        // decode normal
+        GPU_framebuffer_ensure_config(&fbl->renderpass_fb,
+                                      {GPU_ATTACHMENT_NONE, GPU_ATTACHMENT_TEXTURE(dtxl->normal)});
+        DRW_PASS_CREATE(renderpass_decode_pass, DRW_STATE_WRITE_COLOR);
+        grp = DRW_shgroup_create(EEVEE_shaders_renderpasses_post_process_sh_get(),
+                                 renderpass_decode_pass);
+        DRW_shgroup_uniform_texture_ref(grp, "inputBuffer", &stl->effects->ssr_normal_input);
+        DRW_shgroup_uniform_texture_ref(grp, "depthBuffer", &dtxl->depth);
+        DRW_shgroup_uniform_block_ref(grp, "common_block", &sldata->common_ubo);
+        DRW_shgroup_uniform_block_ref(grp, "renderpass_block", &sldata->renderpass_ubo.combined);
+        int ppt = 7;  // decode normal type
+        DRW_shgroup_uniform_int(grp, "postProcessType", &ppt, 1);
+        DRW_shgroup_call(grp, DRW_cache_fullscreen_quad_get(), nullptr);
+        GPU_framebuffer_bind(fbl->renderpass_fb);
+        DRW_draw_pass(renderpass_decode_pass);
+      }
+      {
+        // decode depth
+        GPU_framebuffer_ensure_config(&fbl->renderpass_fb,
+                                      {GPU_ATTACHMENT_NONE, GPU_ATTACHMENT_TEXTURE(dtxl->z)});
+        int ppt = 5;  // decode depth type
+        DRW_shgroup_uniform_int(grp, "postProcessType", &ppt, 1);
+        GPU_framebuffer_bind(fbl->renderpass_fb);
+        DRW_draw_pass(renderpass_decode_pass);
+      }
+      GPU_framebuffer_ensure_config(
+          &fbl->renderpass_fb, {GPU_ATTACHMENT_NONE, GPU_ATTACHMENT_TEXTURE(txl->renderpass)});
+    }
+
+    GPU_framebuffer_bind(fbl->main_fb);
 
     /* Transparent */
     EEVEE_material_transparent_output_accumulate(static_cast<EEVEE_Data *>(vedata));
@@ -482,9 +457,7 @@ static void eevee_draw_scene(void *vedata)
     DRW_transform_none(stl->effects->final_tx);
   }
   else {
-     GPU_framebuffer_bind(dfbl->default_fb);
-    DRW_transform_none(stl->effects->final_tx);
-    // EEVEE_renderpasses_draw(sldata, static_cast<EEVEE_Data *>(vedata));
+    EEVEE_renderpasses_draw(sldata, static_cast<EEVEE_Data *>(vedata));
   }
 
   if (stl->effects->bypass_drawing) {
