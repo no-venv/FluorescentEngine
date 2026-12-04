@@ -8,9 +8,9 @@
  * Manages materials, lights and textures.
  */
 
-#include <cstring>
-
 #include "MEM_guardedalloc.h"
+#include <cstring>
+#include <unordered_set>
 
 #include "DNA_material_types.h"
 #include "DNA_scene_types.h"
@@ -812,7 +812,6 @@ void GPU_material_light_group_shadow_bits_get(GPUMaterial *mat, int* out)
   }
 }
 
-
 GPUMaterial *GPU_material_from_nodetree(Scene *scene,
                                         Material *ma,
                                         bNodeTree *ntree,
@@ -827,11 +826,23 @@ GPUMaterial *GPU_material_from_nodetree(Scene *scene,
                                         GPUMaterialPassReplacementCallbackFn pass_replacement_cb)
 {
   /* Search if this material is not already compiled. */
+  bool recompile_needed = false;
   LISTBASE_FOREACH (LinkData *, link, gpumaterials) {
     GPUMaterial *mat = (GPUMaterial *)link->data;
     if (mat->uuid == shader_uuid && mat->engine == engine) {
+      if (ma != nullptr) {
+        if (force_recompile_needed.find(ma->id.name) != force_recompile_needed.end()) {
+          recompile_needed = true;
+          force_recompile_needed.erase(ma->id.name);
+          break;
+        }
+      }
       return mat;
     }
+  }
+
+  if (recompile_needed) {
+    GPU_material_free(gpumaterials);
   }
 
   GPUMaterial *mat = static_cast<GPUMaterial *>(MEM_callocN(sizeof(GPUMaterial), "GPUMaterial"));
@@ -937,6 +948,11 @@ GPUMaterial *GPU_material_from_nodetree(Scene *scene,
   BLI_addtail(gpumaterials, link);
 
   return mat;
+}
+
+void GPU_material_mark_force_recompile(char *name)
+{
+  force_recompile_needed.insert(name);
 }
 
 void GPU_material_acquire(GPUMaterial *mat)

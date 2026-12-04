@@ -360,11 +360,7 @@ class NODE_MT_category_custom_shader(Menu):
 
     def draw(self, _context):
         layout = self.layout
-        node_add_menu.add_node_type(layout, "ShaderNodeCustomGlsl",label="Custom Shader From File")
-        # node_add_menu.add_node_type(layout, "ShaderNodeScript")
         for shader  in fluorescent.shaders.get_loaded_material_shaders():
-            if not ("PY_" in shader):
-                continue
             props = node_add_menu.add_node_type(layout, "ShaderNodeCustomGlsl", label=shader)
             shader_type_prop = props.settings.add()
             shader_type_prop.name = "shader_name"

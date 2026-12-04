@@ -1,27 +1,13 @@
-// This is a helper class that makes it easier for any nodes that utilizes custom GLSL code
-#include "BKE_global.hh"
-#include "BKE_main.hh"
-#include "BKE_text.h"
-
-#include "BLI_path_utils.hh"
+// This is a singleton that makes it easier for any nodes that utilizes custom GLSL code
 #include "BLI_string.h"
 #include "BLI_string_ref.hh"
 #include "BLI_uuid.h"
-
-#include "NOD_glsl_helper.hh"
-
-#include "DNA_text_types.h"
 #include "DNA_uuid_types.h"
-
+#include "NOD_glsl_helper.hh"
 #include "gpu_material_library.hh"
 
-#include <filesystem>
-#include <fstream>
-#include <iostream>
 #include <regex>
-#include <sstream>
 #include <string>
-
 namespace {
 
 const std::unordered_map<std::string, GlslUniformType> to_uniform_lookup = {
@@ -56,8 +42,83 @@ GlslQualifierType to_qualifier_enum(const std::string &str)
 
 std::string remove_comments(const std::string &source)
 {
-  const std::regex rm_comment_regex(R"(/\*[\s\S]*?\*/|//.*)");
-  return std::regex_replace(source, rm_comment_regex, "");
+  const std::regex regex_rm_comment(R"(/\*[\s\S]*?\*/|//.*)");
+  return std::regex_replace(source, regex_rm_comment, "");
+}
+
+struct ProcessResult {
+  std::string code;
+  bool main_found = false;
+};
+// This function does *a lot* of processing:
+// - Attempts to prevent collisions by appending functions with an id,
+// so similarly named ones in other shader files wont cause errors.
+// - Defining function signatures on top of the GLSL code, to prevent undefined errors,
+// which is important because the order of #includes may be out of order.
+// - Moving global structs & variables on top of the GLSL code,
+// to prevent undefined errors, which is important because the order of #includes may be out of
+// order. Though that would need to be addressed later because of technical limitations with regex.
+// So it's advised to not define structs, or global variables in #includes, just only utility
+// functions for now.
+ProcessResult uniqueify_code(std::string source, std::string &append_id, bool ignore_main = false)
+{
+  const std::regex regex_func(R"(\b[a-zA-Z_]\w*\s+([a-zA-Z_]\w*)\s*\([^)]*\)\s*\{)");
+  ProcessResult result;
+
+  std::vector<std::string> func_sig;
+  std::vector<std::string> found_functions;
+
+  auto iter = std::sregex_iterator(source.begin(), source.end(), regex_func);
+  auto iter_end = std::sregex_iterator();
+  size_t found_functions_str_len = 0;
+
+  for (std::sregex_iterator i = iter; i != iter_end; ++i) {
+    std::smatch match = *i;
+    auto match_str = match[1].str();
+    if (match_str == "main") {
+      result.main_found = true;
+    }
+    if (match_str == "main" && ignore_main) {
+      continue;
+    }
+    found_functions.push_back(match_str);
+    found_functions_str_len += match_str.length();
+
+    auto full_func_str = match[0].str();
+    full_func_str.back() = ';';
+    func_sig.push_back(full_func_str);
+  }
+  {
+    std::string shader_header;
+    size_t str_len = 0;
+    for (auto &i : func_sig) {
+      str_len += i.length() + 1;
+    }
+    shader_header.reserve(str_len);
+    for (auto &i : func_sig) {
+      shader_header += i;
+      shader_header += '\n';
+    }
+    source = shader_header + source;
+  }
+  std::string parsed_pattern;
+  /// 8 for
+  /// "\\b(" * 2
+  auto found_function_size = found_functions.size();
+  auto or_pattern_count = found_function_size - 1;
+  parsed_pattern.reserve(8 + found_functions_str_len + or_pattern_count);
+  parsed_pattern += R"(\b()";
+  size_t or_pattern_inc = 0;
+  for (const auto &i : found_functions) {
+    parsed_pattern += i;
+    if (or_pattern_inc < or_pattern_count) {
+      parsed_pattern += "|";
+    }
+    or_pattern_inc += 1;
+  }
+  parsed_pattern += R"()\b)";
+  result.code = std::regex_replace(source, std::regex(parsed_pattern), "$1_" + append_id);
+  return result;
 }
 
 std::vector<std::string> parse_void_functions(const std::string &source)
@@ -65,8 +126,7 @@ std::vector<std::string> parse_void_functions(const std::string &source)
   const std::regex regex_void_func(R"(\bvoid\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\()");
   std::vector<std::string> functions;
 
-  auto clean_src = remove_comments(source);
-  auto iter = std::sregex_iterator(clean_src.begin(), clean_src.end(), regex_void_func);
+  auto iter = std::sregex_iterator(source.begin(), source.end(), regex_void_func);
   auto iter_end = std::sregex_iterator();
 
   for (std::sregex_iterator j = iter; j != iter_end; ++j) {
@@ -81,15 +141,13 @@ std::vector<GlslUniform> parse_uniform_material(const std::string &source,
                                                 const std::string shader_name)
 {
 
-  std::regex regex_func(R"((\w+)[ \t\r\n]+)" + shader_name + R"([ \t\r\n]*\(([^)]*)\))");
-  std::regex regex_param(
+  const std::regex regex_func(R"((\w+)[ \t\r\n]+)" + shader_name + R"([ \t\r\n]*\(([^)]*)\))");
+  const std::regex regex_param(
       R"((?:(in|out|inout)[ \t\r\n]+)?([A-Za-z_]\w*(?:[ \t\r\n]*\[[ \t\r\n]*\w*[ \t\r\n]*\])?)[ \t\r\n]+([A-Za-z_]\w*)(?:[ \t\r\n]*\[[ \t\r\n]*\w*[ \t\r\n]*\])?)");
   std::smatch func_match;
   std::vector<GlslUniform> uniforms;
 
-  auto clean_src = remove_comments(source);
-
-  if (std::regex_search(clean_src, func_match, regex_func)) {
+  if (std::regex_search(source, func_match, regex_func)) {
     auto raw_params = func_match[2].str();
     auto param_start = std::sregex_iterator(raw_params.begin(), raw_params.end(), regex_param);
     auto param_end = std::sregex_iterator();
@@ -112,14 +170,13 @@ std::vector<GlslUniform> parse_uniform_material(const std::string &source,
 std::vector<GlslUniform> parse_uniforms(const std::string &source)
 {
   std::vector<GlslUniform> uniforms;
-  std::string clean_src = remove_comments(source);
   // regex for single-line uniforms
   const std::regex uniform_regex(
       R"(\buniform\s+([a-zA-Z0-9_]+)\s+([a-zA-Z0-9_]+)(?:\s*=\s*([^;]+))?\s*;)");
   // regex for extracting values in the uniform
   const std::regex uniform_value_regex(R"([^(),\s]+(?=[^()]*\)))");
 
-  auto src_start = std::sregex_iterator(clean_src.begin(), clean_src.end(), uniform_regex);
+  auto src_start = std::sregex_iterator(source.begin(), source.end(), uniform_regex);
   auto src_end = std::sregex_iterator();
 
   for (std::sregex_iterator i = src_start; i != src_end; ++i) {
@@ -232,92 +289,11 @@ ShaderCallbackMap *NodeGlslHelper::shader_cb_from_type(ShaderType shader_type)
   return &compositor_shader_cb_map;
 }
 
-void NodeGlslHelper::setup_node_declaration_ex(nodes::NodeDeclarationBuilder &b,
-                                               std::vector<GlslUniform> uniforms)
-{
-  for (const GlslUniform uniform : uniforms) {
-    switch (uniform.type) {
-      case GlslUniformType::BOOL: {
-        auto &builder = uniform.qualifier == GlslQualifierType::IN ?
-                            b.add_input<nodes::decl::Bool>(uniform.name) :
-                            b.add_output<nodes::decl::Bool>(uniform.name);
-
-        builder.default_value(uniform.contains_value ? uniform.value.value_bool : false);
-        break;
-      }
-      case GlslUniformType::FLOAT: {
-        auto &builder = uniform.qualifier == GlslQualifierType::IN ?
-                            b.add_input<nodes::decl::Float>(uniform.name) :
-                            b.add_output<nodes::decl::Float>(uniform.name);
-
-        builder.default_value(uniform.contains_value ? uniform.value.value_float : 0.0);
-        break;
-      }
-      case GlslUniformType::INT: {
-        auto &builder = uniform.qualifier == GlslQualifierType::IN ?
-                            b.add_input<nodes::decl::Int>(uniform.name) :
-                            b.add_output<nodes::decl::Int>(uniform.name);
-
-        builder.default_value(uniform.contains_value ? uniform.value.value_int : 0);
-        break;
-      }
-      case GlslUniformType::VEC2: {
-        auto &builder = uniform.qualifier == GlslQualifierType::IN ?
-                            b.add_input<nodes::decl::Vector>(uniform.name) :
-                            b.add_output<nodes::decl::Vector>(uniform.name);
-
-        builder.default_value(
-            uniform.contains_value ?
-                float3{uniform.value.value_vec2[0], uniform.value.value_vec2[1], 0.0} :
-                float3{0.0, 0.0, 0.0});
-        break;
-      }
-      case GlslUniformType::VEC3: {
-        auto &builder = uniform.qualifier == GlslQualifierType::IN ?
-                            b.add_input<nodes::decl::Vector>(uniform.name) :
-                            b.add_output<nodes::decl::Vector>(uniform.name);
-
-        builder.default_value(uniform.contains_value ? float3{uniform.value.value_vec3[0],
-                                                              uniform.value.value_vec3[1],
-                                                              uniform.value.value_vec3[2]} :
-                                                       float3{0.0, 0.0, 0.0});
-        break;
-      }
-      case GlslUniformType::VEC4: {
-        // Vec4's are interpreted as colours, for now.
-        auto &builder = uniform.qualifier == GlslQualifierType::IN ?
-                            b.add_input<nodes::decl::Color>(uniform.name) :
-                            b.add_output<nodes::decl::Color>(uniform.name);
-
-        // builder.default_value(uniform.contains_value ? float3{uniform.value.value_vec3[0],
-        //                                                       uniform.value.value_vec3[1],
-        //                                                       uniform.value.value_vec3[2]} :
-        //                                                float3{0.0, 0.0, 0.0});
-        break;
-      }
-      case GlslUniformType::SAMPLER2D: {
-        b.add_input<nodes::decl::Color>(uniform.name);
-        break;
-      }
-    }
-  }
-}
-
-void NodeGlslHelper::setup_node_declaration(const char *shader_name,
-                                            nodes::NodeDeclarationBuilder &b,
-                                            ShaderType shader_type)
-{
-  auto memshader = get_shader(shader_name, shader_type);
-  if (memshader != nullptr) {
-    setup_node_declaration_ex(b, memshader->uniforms);
-  }
-}
-
 std::vector<std::string> NodeGlslHelper::get_loaded_shaders_names(ShaderType shader_type)
 {
-  std::vector<std::string> loaded_shaders;
   ShaderMap *shader_map = shader_data_from_type(shader_type);
-  for (auto value : *shader_map) {
+  std::vector<std::string> loaded_shaders;
+  for (const auto &value : *shader_map) {
     loaded_shaders.push_back(value.first);
   };
   return loaded_shaders;
@@ -340,7 +316,15 @@ void NodeGlslHelper::remove_shader(const char *shader_name, ShaderType shader_ty
   if (memshader == nullptr) {
     return;
   }
+
   GPU_SHADER_FREE_SAFE(memshader->shader);
+  remove_runtime_shader_source(memshader->material_filename.c_str(),
+                               memshader->material_entry_point.c_str());
+
+  for (const auto &i : memshader->void_functions) {
+    remove_runtime_shader_source(nullptr, i.c_str());
+  }
+
   shader_data_from_type(shader_type)->erase(shader_name);
   shader_cb_from_type(shader_type)->erase(shader_name);
 }
@@ -349,26 +333,44 @@ InMemoryShaderData *NodeGlslHelper::set_shader(const char *shader_name,
                                                const char *code,
                                                ShaderType shader_type)
 {
-  std::string buffer_str = std::string(code);
   InMemoryShaderData *memshader = get_shader(shader_name, shader_type, true);
-  GPU_SHADER_FREE_SAFE(memshader->shader);
   // generate a uid for this run
-  auto uuid = BLI_uuid_generate_random();
-  char uuid_str[37];
-  BLI_uuid_format(uuid_str, uuid);
-  memshader->uid = std::string(uuid_str);
+  std::string generated_uid_str;
+  {
+    auto uuid = BLI_uuid_generate_random();
+    char uuid_str[37];
+    BLI_snprintf(uuid_str,
+                 UUID_STRING_SIZE,
+                 "%08x_%04x_%04x_%02x%02x_%02x%02x%02x%02x%02x%02x",
+                 uuid.time_low,
+                 uuid.time_mid,
+                 uuid.time_hi_and_version,
+                 uuid.clock_seq_hi_and_reserved,
+                 uuid.clock_seq_low,
+                 uuid.node[0],
+                 uuid.node[1],
+                 uuid.node[2],
+                 uuid.node[3],
+                 uuid.node[4],
+                 uuid.node[5]);
+    generated_uid_str = std::string(uuid_str);
+  }
+
+  auto buffer_str = remove_comments(code);
 
   if (shader_type == ShaderType::COMPOSITOR) {
+    auto result = uniqueify_code(buffer_str, generated_uid_str, true);
+    buffer_str = std::move(result.code);
+    const auto define_header =
+        "#define UV (vec2(gl_GlobalInvocationID.xy) + vec2(0.5)) / vec2(imageSize(output_img));\n"
+        "#define OUTPUT(colour) imageStore(output_img, ivec2(gl_GlobalInvocationID.xy), "
+        "colour);\n";
+
     const std::regex layout_header_regex(
         R"(^[^\/\n]*layout\s*\(\s*local_size_x\s*=\s*(\d+)\s*,\s*local_size_y\s*=\s*(\d+)\s*,\s*local_size_z\s*=\s*(\d+)\s*\)\s*in\s*;)",
         std::regex_constants::ECMAScript | std::regex_constants::multiline);
 
     auto layout_header = "layout(binding=0,rgba16f) uniform image2D output_img;\n";
-
-    auto define_header =
-        "#define UV (vec2(gl_GlobalInvocationID.xy) + vec2(0.5)) / vec2(imageSize(output_img));\n"
-        "#define OUTPUT(colour) imageStore(output_img, ivec2(gl_GlobalInvocationID.xy), "
-        "colour);\n";
 
     // determine if we're using a custom layout
     if (!std::regex_search(buffer_str, layout_header_regex)) {
@@ -385,65 +387,47 @@ InMemoryShaderData *NodeGlslHelper::set_shader(const char *shader_name,
       return nullptr;
     }
 
+    GPU_SHADER_FREE_SAFE(memshader->shader);
+    memshader->uid = generated_uid_str;
+    memshader->material_entry_point =
+        "main";  // Useless to add, but this is a valid way of checking if the shader was
+                 // successfully created or not. Well, at least for the first time, since these are
+                 // hot-reloadble shaders.
     memshader->shader = shader;
     memshader->uniforms = parse_uniforms(buffer_str);
   }
   else {
-    // get the list of functions with a VOID return type, because those are going to be
-    // registered and need to be tracked
-    auto functions = parse_void_functions(buffer_str);
-    std::string material_entry_point;
-
-    for (auto i : functions) {
-      // find the main entry point of the shader.
-      // usually it's like, "__main__function_name"
-      if (StringRef(i.c_str()).startswith("__main__")) {
-        // thats our main
-        material_entry_point = i;
-        break;
-      }
-    }
-
-    if (material_entry_point.empty()) {
+    auto result = uniqueify_code(buffer_str, generated_uid_str, false);
+    if (!result.main_found) {
       return nullptr;
     }
+    buffer_str = std::move(result.code);
 
     remove_runtime_shader_source(memshader->material_filename.c_str(),
                                  memshader->material_entry_point.c_str());
 
-    for (auto i : memshader->void_functions) {
+    for (const auto &i : memshader->void_functions) {
       remove_runtime_shader_source(nullptr, i.c_str());
     }
 
-    memshader->void_functions = functions;
-    memshader->material_entry_point = material_entry_point;
-    memshader->material_src = preprocess_source(code);
-    memshader->material_filename = std::string("gpu_shader_material_") + material_entry_point +
-                                   ".glsl";
-    memshader->material_filepath = std::string("/internal/gpu_shader_material_") +
-                                   material_entry_point + ".glsl";
-    memshader->uniforms = parse_uniform_material(buffer_str, material_entry_point);
+    std::string main_sig = "main_" + generated_uid_str;
+    memshader->uid = generated_uid_str;
+    // get the list of functions with a VOID return type, because those are going to be
+    // registered and need to be tracked
+    memshader->void_functions = parse_void_functions(buffer_str);
+    memshader->material_entry_point = main_sig;
+    memshader->material_src = preprocess_source(buffer_str);
+    memshader->material_filename = std::string("gpu_shader_material_") + main_sig + ".glsl";
+    // memshader->material_filepath = std::string("/internal/gpu_shader_material_") + main_sig +
+    //                                ".glsl";
+    memshader->uniforms = parse_uniform_material(buffer_str, main_sig);
 
     add_runtime_shader_source(memshader->material_src.c_str(),
                               memshader->material_filename.c_str(),
-                              memshader->material_filepath.c_str());
+                              memshader->material_filename.c_str());
   }
 
   return memshader;
-}
-
-InMemoryShaderData *NodeGlslHelper::set_shader_from_file(const char *filepath,
-                                                         const char *shader_name,
-                                                         ShaderType shader_type)
-{
-  std::ifstream file(filepath);
-  if (!file.is_open())
-    return nullptr;
-
-  std::stringstream buffer;
-  buffer << file.rdbuf();
-  std::string file_contents = buffer.str();
-  return set_shader(shader_name, file_contents.c_str(), shader_type);
 }
 
 void NodeGlslHelper::add_callback(const char *shader_name,
@@ -479,7 +463,10 @@ void NodeGlslHelper::fire_callback(const char *shader_name,
 void NodeGlslHelper::fire_callback(const char *shader_name, ShaderType shader_type)
 {
   ShaderCallbackMap *cb_map = shader_cb_from_type(shader_type);
-  for (auto value : (*cb_map)[shader_name]) {
+  // The callback map is cloned. It is too risky to loop via reference because those callbacks may
+  // do "remove_callback" or "add_callback" whuch interferes with the loop
+  auto map = (*cb_map)[shader_name];
+  for (const auto value : map) {
     value.second();
   }
 }

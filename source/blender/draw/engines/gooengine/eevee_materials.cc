@@ -111,6 +111,8 @@ void EEVEE_material_bind_resources(DRWShadingGroup *shgrp,
   bool use_glossy = GPU_material_flag_get(gpumat, GPU_MATFLAG_GLOSSY);
   bool use_refract = GPU_material_flag_get(gpumat, GPU_MATFLAG_REFRACT);
   bool use_ao = GPU_material_flag_get(gpumat, GPU_MATFLAG_AO);
+  bool use_screenread = GPU_material_flag_get(gpumat, GPU_MATFLAG_SCREEN_READ);
+  bool use_normalread = GPU_material_flag_get(gpumat, GPU_MATFLAG_SCREEN_NORMAL_READ);
 
 #ifdef __APPLE__
   /* NOTE: Metal does not optimize out unused samplers, so all textures must be bound.
@@ -135,6 +137,19 @@ void EEVEE_material_bind_resources(DRWShadingGroup *shgrp,
 
   DRW_shgroup_uniform_int_copy(shgrp, "outputSssId", 1);
   DRW_shgroup_uniform_texture(shgrp, "utilTex", e_data.util_tex);
+
+  if (use_screenread) {
+    // use for screen reading shaders. though this has to be done in another pass than the main
+    // albedo
+    // // (probably transparency has a hack)
+    DRW_shgroup_uniform_texture_ref(shgrp, "SCREEN_TEXTURE", &vedata->txl->color);
+  }
+
+  if (use_normalread) {
+    // The normals has to be decoded since its encodeded in RG16
+    DRW_shgroup_uniform_texture_ref(shgrp, "NORMAL_TEXTURE", &effects->ssr_normal_input);
+  }
+
   if (use_diffuse || use_glossy || use_refract) {
 #ifdef __APPLE__
     /* On Metal, shadow pools may be NULL during lightbake. Use fallback textures. */
@@ -167,7 +182,8 @@ void EEVEE_material_bind_resources(DRWShadingGroup *shgrp,
     DRW_shgroup_uniform_texture_ref(shgrp, "shadowCubeTexture", &sldata->shadow_cube_pool);
     DRW_shgroup_uniform_texture_ref(shgrp, "shadowCascadeTexture", &sldata->shadow_cascade_pool);
     DRW_shgroup_uniform_texture_ref(shgrp, "shadowCubeIDTexture", &sldata->shadow_cube_id_pool);
-    DRW_shgroup_uniform_texture_ref(shgrp, "shadowCascadeIDTexture", &sldata->shadow_cascade_id_pool);
+    DRW_shgroup_uniform_texture_ref(
+        shgrp, "shadowCascadeIDTexture", &sldata->shadow_cascade_id_pool);
 #endif
   }
 
@@ -329,9 +345,9 @@ static void eevee_init_noise_texture()
 static void eevee_init_util_texture()
 {
   const int layers = 4 + 16;
-  float(*texels)[4] = static_cast<float(*)[4]>(
+  float (*texels)[4] = static_cast<float (*)[4]>(
       MEM_mallocN(sizeof(float[4]) * 64 * 64 * layers, "utils texels"));
-  float(*texels_layer)[4] = texels;
+  float (*texels_layer)[4] = texels;
 
   /* Copy ltc_mat_ggx into 1st layer */
   memcpy(texels_layer, blender::eevee::lut::ltc_mat_ggx, sizeof(float[4]) * 64 * 64);
@@ -613,7 +629,7 @@ void EEVEE_materials_cache_init(EEVEE_ViewLayerData *sldata, EEVEE_Data *vedata)
       if (world_override) {
         world = world_override;
       }
-  
+
       const int options = VAR_WORLD_BACKGROUND;
       GPUMaterial *gpumat = EEVEE_material_get(vedata, scene, nullptr, world, options);
 
@@ -1002,7 +1018,8 @@ BLI_INLINE Material *eevee_object_material_get(Object *ob, int slot, bool holdou
 {
   const DRWContextState *draw_ctx = DRW_context_state_get();
   Material *material_override = draw_ctx->view_layer->mat_override;
-  Material *ma = (material_override) ? material_override : BKE_object_material_get_eval(ob, slot + 1);
+  Material *ma = (material_override) ? material_override :
+                                       BKE_object_material_get_eval(ob, slot + 1);
   bool use_custom = BKE_material_use_custom_holdout(ma);
   if (holdout && !use_custom) {
     return BKE_material_default_holdout();
@@ -1151,7 +1168,6 @@ void EEVEE_materials_cache_populate(EEVEE_Data *vedata,
             *cast_shadow = *cast_shadow || (matcache[i].shadow_grp != nullptr);
           }
         }
-
       }
 
       /* Motion Blur Vectors. */

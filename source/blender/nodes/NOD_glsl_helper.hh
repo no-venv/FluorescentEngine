@@ -4,9 +4,7 @@
 #include "GPU_shader.hh"
 #include "NOD_socket_declarations.hh"
 
-#include <filesystem>
 #include <functional>
-#include <list>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -61,19 +59,10 @@ class NodeGlslHelper {
   ShaderCallbackMap material_shader_cb_map;
   GPUTexture *blank_tex;
 
- private:
+ public:
   ShaderMap *shader_data_from_type(ShaderType shader_type);
   ShaderCallbackMap *shader_cb_from_type(ShaderType shader_type);
-
- public:
   NodeGlslHelper();
-
-  void setup_node_declaration_ex(nodes::NodeDeclarationBuilder &b,
-                                 std::vector<GlslUniform> uniforms);
-
-  void setup_node_declaration(const char *shader_name,
-                              nodes::NodeDeclarationBuilder &b,
-                              ShaderType shader_type);
 
   void add_callback(const char *shader_name,
                     int32_t node_id,
@@ -95,9 +84,6 @@ class NodeGlslHelper {
   InMemoryShaderData *set_shader(const char *shader_name,
                                  const char *code,
                                  ShaderType shader_type);
-  InMemoryShaderData *set_shader_from_file(const char *filepath,
-                                           const char *shader_name,
-                                           ShaderType shader_type);
 
   GPUTexture *placeholder_sampler2d_tex();
 };

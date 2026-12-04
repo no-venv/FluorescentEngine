@@ -436,6 +436,7 @@ static bool force_printf_injection = false;
 void add_runtime_shader_source(const char *datatoc, const char *filename, const char *filepath)
 {
   GPUSource *gsrc = new GPUSource(filepath, filename, datatoc, g_functions, g_formats);
+  gsrc->init_dependencies(*g_sources, *g_functions);
   g_sources->add_new(filename, gsrc);
 }
 

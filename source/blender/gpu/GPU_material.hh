@@ -9,6 +9,7 @@
 #pragma once
 
 #include <string>
+#include <cstdint>
 
 #include "DNA_customdata_types.h" /* for eCustomDataType */
 #include "DNA_image_types.h"
@@ -95,6 +96,8 @@ enum eGPUMaterialFlag {
   /* HACK(fclem) Tells the environment texture node to not bail out if empty. */
   GPU_MATFLAG_LOOKDEV_HACK = (1 << 30),
   GPU_MATFLAG_SET_DEPTH = (1 << 31),
+  GPU_MATFLAG_SCREEN_READ = (1ULL << 32),
+  GPU_MATFLAG_SCREEN_NORMAL_READ = (1ULL << 33),
 };
 
 ENUM_OPERATORS(eGPUMaterialFlag, GPU_MATFLAG_LOOKDEV_HACK);
@@ -255,6 +258,7 @@ GPUMaterial *GPU_material_from_nodetree(
     void *thunk,
     GPUMaterialPassReplacementCallbackFn pass_replacement_cb = nullptr);
 
+void GPU_material_mark_force_recompile(char *name);
 void GPU_material_compile(GPUMaterial *mat);
 void GPU_material_free_single(GPUMaterial *material);
 void GPU_material_free(ListBase *gpumaterial);
