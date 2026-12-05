@@ -9,13 +9,14 @@
 #include "BKE_global.hh"
 #include "BKE_main.hh"
 #include "BKE_node_runtime.hh"
+#include "BLI_listbase.h"
 #include "DNA_material_types.h"
+#include "DNA_world_types.h"
 #include "GPU_material.hh"
 #include "GPU_shader.hh"
 #include "NOD_glsl_base.hh"
 #include "NOD_glsl_helper.hh"
 #include "NOD_socket.hh"
-
 #include "RNA_access.hh"
 
 #include "draw_manager_c.hh"
@@ -47,6 +48,16 @@ static void node_declare(NodeDeclarationBuilder &b)
       &storage->base,
       MATERIAL_SH_TYPE,
       [node_id] {
+        LISTBASE_FOREACH (World *, world, &G.main->worlds) {
+          if (!world->nodetree) {
+            continue;
+          }
+          auto n = world->nodetree->node_by_id(node_id);
+          if (n == nullptr) {
+            continue;
+          }
+          return n;
+        }
         LISTBASE_FOREACH (Material *, mat, &G.main->materials) {
           if (!mat->nodetree) {
             continue;
@@ -60,6 +71,16 @@ static void node_declare(NodeDeclarationBuilder &b)
         return static_cast<bNode *>(nullptr);
       },
       [node_id] {
+        LISTBASE_FOREACH (World *, world, &G.main->worlds) {
+          if (!world->nodetree) {
+            continue;
+          }
+          auto n = world->nodetree->node_by_id(node_id);
+          if (n == nullptr) {
+            continue;
+          }
+          GPU_material_mark_force_recompile(world->id.name);
+        }
         LISTBASE_FOREACH (Material *, mat, &G.main->materials) {
           if (!mat->nodetree) {
             continue;
@@ -69,13 +90,6 @@ static void node_declare(NodeDeclarationBuilder &b)
             continue;
           }
           GPU_material_mark_force_recompile(mat->id.name);
-
-          // if (mat->nodetree) {
-          //   auto n = mat->nodetree->node_by_id(node_id);
-          //   if (n != nullptr) {
-          //     GPU_material_mark_force_recompile(mat->id.name);
-          //   }
-          // }
         }
       });
 }

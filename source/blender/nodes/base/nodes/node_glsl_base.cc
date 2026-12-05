@@ -142,6 +142,11 @@ void glsl_node_declare(nodes::NodeDeclarationBuilder &b,
   int32_t node_id = node->identifier;
   InMemoryShaderData *shader = nullptr;
 
+  if (storage->shader_name[0] == '\0') {
+    // this is odd as fuck!
+    return;
+  }
+
   shader = global_glsl_helper.get_shader(storage->shader_name, shader_type);
 
   if (evaluated_nodes.find(node_id) != evaluated_nodes.end()) {
