@@ -40,6 +40,7 @@
 
 #include "atomic_ops.h"
 
+std::unordered_set<std::string> force_recompile_needed;
 /* Structs */
 #define MAX_COLOR_BAND 128
 #define MAX_GPU_SKIES 8
