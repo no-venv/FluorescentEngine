@@ -838,6 +838,12 @@ GPUMaterial *GPU_material_from_nodetree(Scene *scene,
           break;
         }
       }
+      // world???
+      if (force_recompile_needed.find(name) != force_recompile_needed.end()) {
+        recompile_needed = true;
+        force_recompile_needed.erase(name);
+        break;
+      }
       return mat;
     }
   }
