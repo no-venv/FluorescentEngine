@@ -9,8 +9,10 @@
 #include "BKE_context.hh"
 #include "BKE_global.hh"
 #include "BKE_main.hh"
+#include "BKE_node.hh"
 #include "COM_node_operation.hh"
 #include "COM_utilities.hh"
+#include "DNA_node_types.h"
 #include "GPU_shader.hh"
 #include "NOD_glsl_base.hh"
 #include "NOD_glsl_helper.hh"
@@ -105,7 +107,13 @@ class CompositorCustomGLSLOperation : public NodeOperation {
           break;
         }
         case GlslUniformType::SAMPLER2D: {
-          const Result &input_image = get_input(name);
+
+          if (bke::node_find_socket(&node, SOCK_IN, name) == nullptr) {
+            // prevent crashing if sampler uniform is added suddenly
+            break;
+          }
+
+          const Result input_image = get_input(name);
           input_image.bind_as_texture(shader, name);
           binded_textures.push_back(input_image);
           break;

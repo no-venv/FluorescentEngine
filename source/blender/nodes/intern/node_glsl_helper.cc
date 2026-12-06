@@ -79,7 +79,10 @@ ProcessResult uniqueify_code(std::string source, std::string &append_id, bool ig
       result.main_found = true;
     }
     if (match_str == "main" && ignore_main) {
-      continue;
+      // put a dummy function in otherwise some weird bullshit will happen
+      // with the regex
+      match_str="dummydummypleasework";
+      // continue;
     }
     found_functions.push_back(match_str);
     found_functions_str_len += match_str.length();
@@ -362,7 +365,8 @@ InMemoryShaderData *NodeGlslHelper::set_shader(const char *shader_name,
     auto result = uniqueify_code(buffer_str, generated_uid_str, true);
     buffer_str = std::move(result.code);
     const auto define_header =
-        "#define UV (vec2(gl_GlobalInvocationID.xy) + vec2(0.5)) / vec2(imageSize(output_img));\n"
+        "#define PIXEL_UV (gl_GlobalInvocationID.xy)\n"
+        "#define UV (vec2(gl_GlobalInvocationID.xy) + vec2(0.5)) / vec2(imageSize(output_img))\n"
         "#define OUTPUT(colour) imageStore(output_img, ivec2(gl_GlobalInvocationID.xy), "
         "colour);\n";
 

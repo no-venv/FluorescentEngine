@@ -14,8 +14,6 @@
 #include "UI_interface.hh"
 
 #include <functional>
-#include <iostream>
-#include <unordered_map>
 #include <unordered_set>
 
 std::unordered_set<int32_t> evaluated_nodes;
@@ -178,19 +176,22 @@ void glsl_node_declare(nodes::NodeDeclarationBuilder &b,
         }
         evaluated_nodes.erase(node->identifier);
         auto storage = (NodeGlslBase *)node->storage;
-        glsl_node_copy_uniforms_to_internal(storage, shader_type);
         bNodeTypeHandle typeinfo = *node->typeinfo;
         build_node_declaration(typeinfo, *node->runtime->declaration, &node->owner_tree(), node);
         node_verify_sockets(&node->owner_tree(), node, true);
         // Tag to force redraw
         // (oof may run so much times)
-        LISTBASE_FOREACH (bScreen *, screen, &G.main->screens) {
-          LISTBASE_FOREACH (ScrArea *, area, &screen->areabase) {
-            if (area && area->spacetype == SPACE_VIEW3D) {
-              ED_region_tag_redraw(BKE_area_find_region_active_win(area));
+        auto sh_type = reinterpret_cast<ShaderType>(shader_type);
+        if (sh_type == ShaderType::MATERIAL) {
+          LISTBASE_FOREACH (bScreen *, screen, &G.main->screens) {
+            LISTBASE_FOREACH (ScrArea *, area, &screen->areabase) {
+              if (area && area->spacetype == SPACE_VIEW3D) {
+                ED_region_tag_redraw(BKE_area_find_region_active_win(area));
+              }
             }
           }
         }
+
         if (callback_post != nullptr) {
           callback_post();
         }
