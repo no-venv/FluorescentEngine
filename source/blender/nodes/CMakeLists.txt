@@ -44,6 +44,7 @@ add_subdirectory(function)
 add_subdirectory(geometry)
 add_subdirectory(shader)
 add_subdirectory(texture)
+add_subdirectory(base)
 
 set(INC
   PUBLIC .
@@ -53,11 +54,14 @@ set(INC
   intern
   shader
   texture
+  base
   ../animrig
   ../editors/include
   ../depsgraph
   ../makesrna
   ../modifiers
+  ../gpu
+  ../gpu/intern
 
   # RNA_prototypes.hh
   ${CMAKE_BINARY_DIR}/source/blender/makesrna
@@ -91,6 +95,7 @@ set(SRC
   intern/socket_search_link.cc
   intern/socket_usage_inference.cc
   intern/value_elem.cc
+  intern/node_glsl_helper.cc
 
   NOD_common.hh
   NOD_composite.hh
@@ -126,6 +131,7 @@ set(SRC
   NOD_texture.h
   NOD_value_elem.hh
   NOD_value_elem_eval.hh
+  NOD_glsl_helper.hh
   intern/node_common.h
   intern/node_exec.hh
   intern/node_util.hh
@@ -144,6 +150,7 @@ set(LIB
   PRIVATE bf::gpu
   PRIVATE bf::imbuf
   PRIVATE bf::intern::guardedalloc
+  bf_nodes_base
   bf_nodes_composite
   bf_nodes_function
   bf_nodes_geometry

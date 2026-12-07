@@ -1569,7 +1569,9 @@ static bool ghost_event_proc(GHOST_EventHandle ghost_event, GHOST_TUserDataPtr C
       event.flag = eWM_EventFlag(0);
 
       wm_event_add(win, &event);
-
+      // populates WINACTIVATE anyway
+      // still i keep the above for legacy reasons
+      wm_event_add_ghostevent(wm, win, type, data, event_time_ms);
       break;
     }
     case GHOST_kEventWindowClose: {
