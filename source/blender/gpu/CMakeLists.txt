@@ -397,7 +397,6 @@ set(LIB
   PRIVATE bf::intern::guardedalloc
   PRIVATE bf::extern::fmtlib
   PRIVATE bf::nodes
-  PRIVATE bf::blentranslation
 )
 
 # Select Backend source based on availability

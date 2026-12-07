@@ -292,14 +292,13 @@ GPUShader *GPU_shader_create_from_info(const GPUShaderCreateInfo *_info)
   return wrap(Context::get()->compiler->compile(info, false));
 }
 
-std::string preprocess_source(StringRefNull original)
+static std::string preprocess_source(StringRefNull original)
 {
   if (original.is_empty()) {
     return original;
   }
   gpu::shader::Preprocessor processor;
-  auto no_err_report = [](std::smatch, const char *) {};
-  return processor.process(original, "", true, true, true, true, true, no_err_report);
+  return processor.process(original);
 };
 
 GPUShader *GPU_shader_create_from_info_python(const GPUShaderCreateInfo *_info)

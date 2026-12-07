@@ -22,7 +22,6 @@
 #include "DNA_userdef_types.h"
 #include "DNA_windowmanager_types.h"
 
-#include "GHOST_Types.h"
 #include "MEM_guardedalloc.h"
 
 #include "CLG_log.h"
@@ -6205,12 +6204,6 @@ void wm_event_add_ghostevent(wmWindowManager *wm,
     case GHOST_kEventUnknown:
     case GHOST_kNumEventTypes:
       break;
-
-    case GHOST_kEventWindowActivate:{
-      event.type = WINACTIVATE;
-      wm_event_add(win, &event);
-      break;
-    }
 
     case GHOST_kEventWindowDeactivate: {
       event.type = WINDEACTIVATE;
