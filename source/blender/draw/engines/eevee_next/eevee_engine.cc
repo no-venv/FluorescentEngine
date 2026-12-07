@@ -194,7 +194,7 @@ extern "C" {
 DrawEngineType draw_engine_eevee_next_type = {
     /*next*/ nullptr,
     /*prev*/ nullptr,
-    /*idname*/ N_("EEVEE"),
+    /*idname*/ N_("EEVEE Next"),
     /*vedata_size*/ &eevee_data_size,
     /*engine_init*/ &eevee_engine_init,
     /*engine_free*/ &eevee_engine_free,

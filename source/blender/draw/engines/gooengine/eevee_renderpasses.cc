@@ -19,7 +19,8 @@
 #include "DEG_depsgraph_query.hh"
 
 #include "eevee_private.hh"
-
+#include "render_types.h"
+#include <iostream>
 enum eRenderPassPostProcessType {
   PASS_POST_UNDEFINED = 0,
   PASS_POST_ACCUMULATED_COLOR = 1,
@@ -132,6 +133,7 @@ void EEVEE_renderpasses_init(EEVEE_Data *vedata)
     g_data->render_passes = (enabled_render_passes & EEVEE_RENDERPASSES_ALL) |
                             EEVEE_RENDER_PASS_COMBINED;
   }
+
   EEVEE_material_renderpasses_init(vedata);
   EEVEE_material_transparent_output_init(vedata);
   EEVEE_cryptomatte_renderpasses_init(vedata);
