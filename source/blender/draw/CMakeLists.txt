@@ -15,7 +15,7 @@ set(INC
   ../compositor/algorithms
   ../compositor/cached_resources
   ../compositor/derived_resources
-
+  engines/gooengine/
   ../../../intern/opensubdiv
 )
 

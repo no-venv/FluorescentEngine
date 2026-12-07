@@ -8,6 +8,8 @@
 
 #include "DRW_render.hh"
 
+#include "GPU_framebuffer.hh"
+#include "GPU_texture.hh"
 #include "draw_color_management.hh" /* TODO: remove dependency. */
 
 #include "BLI_rand.h"
@@ -26,8 +28,9 @@
 
 #include "eevee_private.hh"
 
+#include "draw_manager_c.hh"
 #include "eevee_engine.h" /* own include */
-
+#include <iostream>
 #define EEVEE_ENGINE "BLENDER_EEVEE"
 
 /* *********** FUNCTIONS *********** */
@@ -38,6 +41,7 @@ static void eevee_engine_init(void *ved)
   EEVEE_TextureList *txl = vedata->txl;
   EEVEE_FramebufferList *fbl = vedata->fbl;
   EEVEE_StorageList *stl = ((EEVEE_Data *)vedata)->stl;
+  EEVEE_PassList *psl = ((EEVEE_Data *)vedata)->psl;
   EEVEE_ViewLayerData *sldata = EEVEE_view_layer_data_ensure();
   DefaultTextureList *dtxl = DRW_viewport_texture_list_get();
 
@@ -82,6 +86,49 @@ static void eevee_engine_init(void *ved)
   EEVEE_materials_init(sldata, vedata, stl, fbl);
   EEVEE_shadows_init(sldata);
   EEVEE_lightprobes_init(sldata, vedata);
+}
+
+static GPUTexture *create_rt_texture(const char *name,
+                                   int width,
+                                   int height,
+                                   eGPUTextureFormat format)
+{
+  const eGPUTextureUsage usage = GPU_TEXTURE_USAGE_SHADER_WRITE | GPU_TEXTURE_USAGE_SHADER_READ | GPU_TEXTURE_USAGE_ATTACHMENT;
+  GPUTexture *texture = GPU_texture_create_2d(name, width, height, 1, format, usage, nullptr);
+  return texture;
+}
+
+static void eevee_free_rt_pass()
+{
+  // safely clean up the textures
+  DefaultTextureList *dtxl = DRW_viewport_texture_list_get();
+  GPU_TEXTURE_FREE_SAFE(dtxl->normal);
+  GPU_TEXTURE_FREE_SAFE(dtxl->z);
+}
+
+static void eevee_init_rt_pass(EEVEE_Data *vedata)
+{
+  // inits or refreshes the render passes, if needed
+  DefaultTextureList *dtxl = DRW_viewport_texture_list_get();
+  // refer to the colour buffer to determine if the texture has changed resolution
+  int width = GPU_texture_width(dtxl->color);
+  int height = GPU_texture_height(dtxl->color);
+
+  int normal_width = 0;
+  int normal_height = 0;
+  bool refresh_needed = false;
+
+  if (dtxl->normal) {
+    normal_width = GPU_texture_width(dtxl->normal);
+    normal_height = GPU_texture_height(dtxl->normal);
+    refresh_needed = (normal_width != width) || (normal_height != height);
+  }
+
+  if (dtxl->normal == nullptr || refresh_needed) {
+    eevee_free_rt_pass();
+    dtxl->normal = create_rt_texture("normal_pass", width, height, GPU_RGBA16F);
+    dtxl->z = create_rt_texture("z_pass", width, height, GPU_R32F);
+  }
 }
 
 static void eevee_cache_init(void *vedata)
@@ -206,8 +253,10 @@ static void eevee_cache_finish(void *vedata)
  * to reduce the fill-rate. */
 static void eevee_draw_scene(void *vedata)
 {
+  eevee_init_rt_pass((EEVEE_Data *)vedata);
   EEVEE_PassList *psl = ((EEVEE_Data *)vedata)->psl;
   EEVEE_StorageList *stl = ((EEVEE_Data *)vedata)->stl;
+  EEVEE_TextureList *txl = ((EEVEE_Data *)vedata)->txl;
   EEVEE_FramebufferList *fbl = ((EEVEE_Data *)vedata)->fbl;
   EEVEE_ViewLayerData *sldata = EEVEE_view_layer_data_ensure();
 
@@ -258,7 +307,7 @@ static void eevee_draw_scene(void *vedata)
     EEVEE_shadows_update(sldata, static_cast<EEVEE_Data *>(vedata));
     EEVEE_lightprobes_refresh(sldata, static_cast<EEVEE_Data *>(vedata));
     EEVEE_lightprobes_refresh_planar(sldata, static_cast<EEVEE_Data *>(vedata));
-  
+
     /* Refresh shadows */
     EEVEE_shadows_draw(sldata, static_cast<EEVEE_Data *>(vedata), stl->effects->taa_view);
 
@@ -329,6 +378,41 @@ static void eevee_draw_scene(void *vedata)
 
     /* Render-passes. */
     EEVEE_renderpasses_output_accumulate(sldata, static_cast<EEVEE_Data *>(vedata), false);
+    // Compositor pass
+    {
+      DRWPass *renderpass_decode_pass;
+      DRWShadingGroup *grp;
+      {
+        // decode normal
+        GPU_framebuffer_ensure_config(&fbl->renderpass_fb,
+                                      {GPU_ATTACHMENT_NONE, GPU_ATTACHMENT_TEXTURE(dtxl->normal)});
+        DRW_PASS_CREATE(renderpass_decode_pass, DRW_STATE_WRITE_COLOR);
+        grp = DRW_shgroup_create(EEVEE_shaders_renderpasses_post_process_sh_get(),
+                                 renderpass_decode_pass);
+        DRW_shgroup_uniform_texture_ref(grp, "inputBuffer", &stl->effects->ssr_normal_input);
+        DRW_shgroup_uniform_texture_ref(grp, "depthBuffer", &dtxl->depth);
+        DRW_shgroup_uniform_block_ref(grp, "common_block", &sldata->common_ubo);
+        DRW_shgroup_uniform_block_ref(grp, "renderpass_block", &sldata->renderpass_ubo.combined);
+        int ppt = 7;  // decode normal type
+        DRW_shgroup_uniform_int(grp, "postProcessType", &ppt, 1);
+        DRW_shgroup_call(grp, DRW_cache_fullscreen_quad_get(), nullptr);
+        GPU_framebuffer_bind(fbl->renderpass_fb);
+        DRW_draw_pass(renderpass_decode_pass);
+      }
+      {
+        // decode depth
+        GPU_framebuffer_ensure_config(&fbl->renderpass_fb,
+                                      {GPU_ATTACHMENT_NONE, GPU_ATTACHMENT_TEXTURE(dtxl->z)});
+        int ppt = 5;  // decode depth type
+        DRW_shgroup_uniform_int(grp, "postProcessType", &ppt, 1);
+        GPU_framebuffer_bind(fbl->renderpass_fb);
+        DRW_draw_pass(renderpass_decode_pass);
+      }
+      GPU_framebuffer_ensure_config(
+          &fbl->renderpass_fb, {GPU_ATTACHMENT_NONE, GPU_ATTACHMENT_TEXTURE(txl->renderpass)});
+    }
+
+    GPU_framebuffer_bind(fbl->main_fb);
 
     /* Transparent */
     EEVEE_material_transparent_output_accumulate(static_cast<EEVEE_Data *>(vedata));
@@ -633,6 +717,7 @@ static void eevee_store_metadata(void *vedata, RenderResult *render_result)
 
 static void eevee_engine_free()
 {
+  eevee_free_rt_pass();
   EEVEE_shaders_free();
   EEVEE_lightprobes_free();
   EEVEE_materials_free();

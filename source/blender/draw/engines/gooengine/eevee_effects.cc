@@ -173,7 +173,7 @@ void EEVEE_effects_init(EEVEE_ViewLayerData *sldata,
   /**
    * Normal buffer for deferred passes.
    */
-  if ((effects->enabled_effects & EFFECT_NORMAL_BUFFER) != 0) {
+  if ((effects->enabled_effects & EFFECT_NORMAL_BUFFER) != 0 || true) {
     eGPUTextureUsage usage = GPU_TEXTURE_USAGE_SHADER_READ | GPU_TEXTURE_USAGE_ATTACHMENT;
     effects->ssr_normal_input = DRW_texture_pool_query_2d_ex(
         size_fs[0], size_fs[1], GPU_RG16, usage, &draw_engine_eevee_type);
