@@ -5,7 +5,6 @@
 set(INC
   .
   ..
-  ../base/include
   ../intern
   ../../editors/include
   ../../compositor
@@ -112,7 +111,6 @@ set(SRC
   nodes/node_composite_vec_blur.cc
   nodes/node_composite_viewer.cc
   nodes/node_composite_zcombine.cc
-  nodes/node_composite_custom_glsl.cc
 
   node_composite_register.cc
   node_composite_tree.cc

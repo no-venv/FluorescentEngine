@@ -330,7 +330,6 @@ enum {
   /* System: 0x010x. */
   // INPUTCHANGE = 0x0103,   /* Input connected or disconnected, (259). */ /* UNUSED. */
   WINDEACTIVATE = 0x0104, /* Window is deactivated, focus lost, (260). */
-  WINACTIVATE = 0x105,
   /* Timer: 0x011x. */
   TIMER = 0x0110,         /* Timer event, passed on to all queues (272). */
   TIMER0 = 0x0111,        /* Timer event, slot for internal use (273). */

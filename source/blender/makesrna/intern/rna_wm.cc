@@ -373,7 +373,6 @@ const EnumPropertyItem rna_enum_event_type_items[] = {
     {KM_TEXTINPUT, "TEXTINPUT", 0, "Text Input", "TxtIn"},
     RNA_ENUM_ITEM_SEPR,
     {WINDEACTIVATE, "WINDOW_DEACTIVATE", 0, "Window Deactivate", ""},
-    {WINACTIVATE, "WINDOW_ACTIVATE", 0, "Window Activate", ""},
     {TIMER, "TIMER", 0, "Timer", "Tmr"},
     {TIMER0, "TIMER0", 0, "Timer 0", "Tmr0"},
     {TIMER1, "TIMER1", 0, "Timer 1", "Tmr1"},

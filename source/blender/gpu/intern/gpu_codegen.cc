@@ -36,7 +36,6 @@
 
 #include "BLI_sys_types.h" /* for intptr_t support */
 #include "BLI_vector.hh"
-#include "NOD_glsl_helper.hh"
 
 #include "gpu_codegen.hh"
 #include "gpu_node_graph.hh"
@@ -539,17 +538,6 @@ void GPUCodegen::node_serialize(std::stringstream &eval_ss, const GPUNode *node)
   }
 
   /* Function call. */
-  // Get Hash of custom shaders
-  // (probably we should add a look up table next)
-  for (const auto &[_, shader] : *global_glsl_helper.shader_data_from_type(ShaderType::MATERIAL)) {
-    auto is_same = shader.material_entry_point == node->name;
-    if (!is_same) {
-      continue;
-    }
-    BLI_hash_mm2a_add(&hm2a_, reinterpret_cast<const uchar *>(shader.uid.c_str()), 37);
-    break;
-  }
-
   eval_ss << node->name << "(";
   /* Input arguments. */
   LISTBASE_FOREACH (GPUInput *, input, &node->inputs) {

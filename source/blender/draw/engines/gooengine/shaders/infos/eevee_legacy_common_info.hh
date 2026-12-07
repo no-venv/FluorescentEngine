@@ -33,11 +33,8 @@ GPU_SHADER_CREATE_END()
 GPU_SHADER_CREATE_INFO(eevee_legacy_raytrace_lib)
 ADDITIONAL_INFO(draw_view)
 ADDITIONAL_INFO(eevee_legacy_common_lib)
-SAMPLER(3, FLOAT_2D, maxzBuffer) // this is the depth buffer
+SAMPLER(3, FLOAT_2D, maxzBuffer)
 SAMPLER(4, DEPTH_2D_ARRAY, planarDepth)
-SAMPLER(25, FLOAT_2D, SCREEN_TEXTURE)
-SAMPLER(26, FLOAT_2D, NORMAL_TEXTURE)
-
 GPU_SHADER_CREATE_END()
 
 /* Ambient occlusion lib. */
